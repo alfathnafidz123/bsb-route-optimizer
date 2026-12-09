@@ -559,31 +559,36 @@ def kpi_cards(c):
     E = evb or dict(km=None, jam=None, trip=None, util=None, tw=None, kg=None)
     out = []
 
-    def add(label, e, o, delta, cls):
-        out.append(dict(label=label, e=e, o=o, d=delta, cls=cls))
-    d, k = pct(E["km"], ev["km"]); add("1. Total jarak", f"{num(E['km'], 1)} km", f"{num(ev['km'], 1)} km", d, k)
-    d, k = pct(E["jam"], ev["jam"]); add("2. Total waktu", f"{num(E['jam'], 1)} jam", f"{num(ev['jam'], 1)} jam", d, k)
-    d, k = pct(E["trip"], ev["trip"]); add("3. Jumlah trip", num(E["trip"]), num(ev["trip"]), d, k)
+    def add(label, e, o, delta, cls, ve=None, vo=None, skala=None):
+        # ve/vo: nilai numerik untuk grafik batang mini; skala: nilai penuh (100 untuk persen), default = nilai terbesar.
+        top = skala or max(ve or 0, vo or 0) or 1
+        bar = None
+        if vo is not None:
+            bar = dict(e=None if ve is None else round(min(100, ve / top * 100), 1), o=round(min(100, vo / top * 100), 1))
+        out.append(dict(label=label, e=e, o=o, d=delta, cls=cls, bar=bar))
+    d, k = pct(E["km"], ev["km"]); add("1. Total jarak", f"{num(E['km'], 1)} km", f"{num(ev['km'], 1)} km", d, k, E["km"], ev["km"])
+    d, k = pct(E["jam"], ev["jam"]); add("2. Total waktu", f"{num(E['jam'], 1)} jam", f"{num(ev['jam'], 1)} jam", d, k, E["jam"], ev["jam"])
+    d, k = pct(E["trip"], ev["trip"]); add("3. Jumlah trip", num(E["trip"]), num(ev["trip"]), d, k, E["trip"], ev["trip"])
     if E["util"] is not None:
         dd = ev["util"] - E["util"]
-        add("4. Utilisasi kapasitas", f"{num(E['util'], 1)}%", f"{num(ev['util'], 1)}%", ("+" if dd >= 0 else "−") + num(abs(dd), 1) + " poin", "good" if dd > 0 else "bad" if dd < 0 else "neutral")
+        add("4. Utilisasi kapasitas", f"{num(E['util'], 1)}%", f"{num(ev['util'], 1)}%", ("+" if dd >= 0 else "−") + num(abs(dd), 1) + " poin", "good" if dd > 0 else "bad" if dd < 0 else "neutral", E["util"], ev["util"], 100)
     else:
-        add("4. Utilisasi kapasitas", "—", f"{num(ev['util'], 1)}%", "—", "neutral")
+        add("4. Utilisasi kapasitas", "—", f"{num(ev['util'], 1)}%", "—", "neutral", None, ev["util"], 100)
     add("5. Layanan wajib", "100%" if evb else "—", f"{num(c['wajib_pct'], 1)}%",
-        "Tetap" if c["wajib_pct"] >= 99.95 else f"{c['uns_w']} tidak terlayani", "neutral" if c["wajib_pct"] >= 99.95 else "bad")
+        "Tetap" if c["wajib_pct"] >= 99.95 else f"{c['uns_w']} tidak terlayani", "neutral" if c["wajib_pct"] >= 99.95 else "bad", 100 if evb else None, c["wajib_pct"], 100)
     eo, oo = c["eks_ops"], c["ops"]
     add("6. Layanan opsional", f"{eo[0]} titik · {num(eo[1])} kg" if evb else "—", f"{oo[0]} titik · {num(oo[1])} kg",
-        (("+" if oo[0] >= eo[0] else "−") + str(abs(oo[0] - eo[0])) + " titik") if evb else "—", "good" if evb and oo[0] > eo[0] else "neutral")
+        (("+" if oo[0] >= eo[0] else "−") + str(abs(oo[0] - eo[0])) + " titik") if evb else "—", "good" if evb and oo[0] > eo[0] else "neutral", eo[0] if evb else None, oo[0])
     if E["tw"] is not None:
         dd = ev["tw"] - E["tw"]
-        add("7. Kepatuhan time window", f"{num(E['tw'], 1)}%", f"{num(ev['tw'], 1)}%", ("+" if dd >= 0 else "−") + num(abs(dd), 1) + " poin", "good" if dd > 0 else "neutral" if dd == 0 else "bad")
+        add("7. Kepatuhan time window", f"{num(E['tw'], 1)}%", f"{num(ev['tw'], 1)}%", ("+" if dd >= 0 else "−") + num(abs(dd), 1) + " poin", "good" if dd > 0 else "neutral" if dd == 0 else "bad", E["tw"], ev["tw"], 100)
     else:
-        add("7. Kepatuhan time window", "—", f"{num(ev['tw'], 1)}%", "—", "neutral")
+        add("7. Kepatuhan time window", "—", f"{num(ev['tw'], 1)}%", "—", "neutral", None, ev["tw"], 100)
     if E["kg"] is not None:
         dk = ev["kg"] - E["kg"]
-        add("8. Sampah terangkut", f"{num(E['kg'])} kg", f"{num(ev['kg'])} kg", "Tetap" if abs(dk) < 1 else (("+" if dk > 0 else "−") + num(abs(dk) / E["kg"] * 100, 1) + "%"), "neutral" if abs(dk) < 1 else "good" if dk > 0 else "bad")
+        add("8. Sampah terangkut", f"{num(E['kg'])} kg", f"{num(ev['kg'])} kg", "Tetap" if abs(dk) < 1 else (("+" if dk > 0 else "−") + num(abs(dk) / E["kg"] * 100, 1) + "%"), "neutral" if abs(dk) < 1 else "good" if dk > 0 else "bad", E["kg"], ev["kg"])
     else:
-        add("8. Sampah terangkut", "—", f"{num(ev['kg'])} kg", "—", "neutral")
+        add("8. Sampah terangkut", "—", f"{num(ev['kg'])} kg", "—", "neutral", None, ev["kg"])
     return out
 
 

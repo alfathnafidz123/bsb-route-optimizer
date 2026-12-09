@@ -15,7 +15,11 @@
 {% if not c.evb %}<div class="warn-box">{{ icon('warn', 18, '#92400E') }}<span>Tidak ada data eksisting (jadwal driver) pada periode hasil ini. Impor jadwal driver di Master Data, atau jalankan optimasi pada periode yang sama.</span></div>{% endif %}
 <div class="kgrid">
   {% for k in cards %}<div class="kcard"><div class="top"><span>{{ k.label }}</span><span class="delta {{ k.cls }}">{{ k.d }}</span></div>
-    <div class="pair"><div><small>EKSISTING</small><div class="e">{{ k.e }}</div></div><div><small>OPTIMASI</small><div class="o">{{ k.o }}</div></div></div></div>{% endfor %}
+    <div class="pair"><div><small>EKSISTING</small><div class="e">{{ k.e }}</div></div><div><small>OPTIMASI</small><div class="o">{{ k.o }}</div></div></div>
+    {% if k.bar %}<div class="kcol" role="img" aria-label="Diagram batang {{ k.label }}: eksisting {{ k.e }}, optimasi {{ k.o }}">
+      <div class="kcbars"><div class="kcbar"><i class="ke" style="height:{{ k.bar.e or 0 }}%"></i></div><div class="kcbar"><i class="ko" style="height:{{ k.bar.o }}%"></i></div></div>
+      <div class="kclab"><span>Eksisting</span><span>Optimasi</span></div>
+    </div>{% endif %}</div>{% endfor %}
 </div>
 
 {% macro legend() %}<div style="display:flex;gap:18px;font-size:13px;margin-bottom:8px"><span style="display:inline-flex;align-items:center;gap:6px"><i style="width:12px;height:12px;border-radius:3px;background:#EA580C;display:inline-block"></i>Eksisting</span><span style="display:inline-flex;align-items:center;gap:6px"><i style="width:12px;height:12px;border-radius:3px;background:#15803D;display:inline-block"></i>Optimasi</span></div>{% endmacro %}
