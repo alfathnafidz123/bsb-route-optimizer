@@ -1,0 +1,224 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, stat, field, select, head %}
+{% block title %}Master Data BSU{% endblock %}
+{% block h1 %}Master Data &amp; Parameter BSU{% endblock %}
+{% block sub %}Kelola data BSU dan armada: tambah, ubah, hapus, serta impor/ekspor Excel sesuai template{% endblock %}
+{% block actions %}
+<a class="btn" href="{{ url_for('main.master_template') }}">{{ icon('file', 18) }}Unduh template</a>
+<a class="btn" href="#impor">{{ icon('up', 18) }}Impor Excel</a>
+<a class="btn primary" href="{{ url_for('main.master') }}#form-bsu">{{ icon('plus', 18) }}Tambah BSU</a>
+{% endblock %}
+{% block content %}
+<div class="stats">
+  {{ stat('Jumlah BSU', n_bsu|num, '+ 1 Depot Pusat · ' ~ n_aktif ~ ' aktif', True) }}
+  {{ stat('Koordinat lengkap', ((coords / n_bsu * 100) if n_bsu else 0)|num(0) ~ '%', coords ~ ' dari ' ~ n_bsu ~ ' titik') }}
+  {{ stat('Total estimasi demand', demand|num ~ ' kg', 'BSU aktif, per kunjungan') }}
+  {{ stat('Time window khusus', tw_khusus ~ ' BSU', 'Lainnya 08:00–16:00') }}
+  {{ stat('Temuan data', temuan|length, 'Perlu dicek sebelum optimasi') }}
+</div>
+
+<section class="card" id="impor">
+  {{ head('Impor dan ekspor Excel', 'Gunakan template agar kolom dan sheet sesuai format master') }}
+  <div class="steps">
+    <div class="step"><div class="h"><span class="num">1</span>Unduh template</div><div class="d">Template .xlsx berisi 3 sheet: Master Data BSU, Matriks Jarak (KM), Matriks Waktu (Menit), plus petunjuk pengisian.</div><a class="btn" href="{{ url_for('main.master_template') }}">{{ icon('file', 18) }}Unduh template</a></div>
+    <form class="step" method="post" action="{{ url_for('main.master_import') }}" enctype="multipart/form-data">
+      <div class="h"><span class="num">2</span>Unggah file</div>
+      <div class="field"><label for="jenis">Jenis file</label><select id="jenis" name="jenis"><option value="master">Master data (BSU + matriks)</option><option value="jadwal">Jadwal driver (data eksisting)</option></select></div>
+      <div class="field"><label for="mode">Mode impor master</label><select id="mode" name="mode"><option value="upsert">Tambah &amp; perbarui (cocokkan Node ID)</option><option value="replace">Ganti semua data</option></select></div>
+      <div class="drop"><label for="file" class="sr">File Excel</label><input id="file" name="file" type="file" accept=".xlsx" required></div>
+      <button class="btn primary" type="submit">{{ icon('up', 18) }}Unggah &amp; periksa</button>
+    </form>
+    <div class="step"><div class="h"><span class="num">3</span>Periksa pratinjau</div>
+      {% if preview %}
+        <div class="d"><b>{{ preview.file }}</b></div>
+        <div class="chips" style="font-size:12px;font-weight:700"><span class="badge on">{{ preview.valid }} valid</span><span class="badge blue">{{ preview.baru }} baru</span><span class="badge amber">{{ preview.diperbarui }} diperbarui</span><span class="badge red">{{ preview.error }} error</span></div>
+        {% if preview.errors %}<div class="err-box" style="max-height:120px;overflow:auto">{% for r, m in preview.errors %}Baris {{ r }}: {{ m }}<br>{% endfor %}</div>{% endif %}
+        <form method="post" action="{{ url_for('main.master_import_confirm') }}" class="form" style="gap:8px">
+          <input type="hidden" name="mode" value="{{ preview.mode }}">
+          <div class="d">Mode: {{ 'Ganti semua data' if preview.mode == 'replace' else 'Tambah &amp; perbarui'|safe }}</div>
+          <div class="actions"><button class="btn primary" type="submit"{{ ' disabled' if not preview.valid }}>Simpan data</button><button class="btn" type="submit" name="batal" value="1">Batal</button></div>
+        </form>
+      {% else %}
+        <div class="d">Sistem menampilkan baris baru, diperbarui, dan error sebelum data disimpan.</div>
+        <div class="chips" style="font-size:12px;font-weight:700"><span class="badge on">0 valid</span><span class="badge blue">0 baru</span><span class="badge amber">0 diperbarui</span><span class="badge red">0 error</span></div>
+      {% endif %}
+    </div>
+    <div class="step"><div class="h"><span class="num">4</span>Ekspor data</div><div class="d">Unduh data master terbaru (BSU + matriks) dengan format yang sama seperti template.</div><a class="btn" href="{{ url_for('main.master_export') }}">{{ icon('down', 18) }}Ekspor Excel</a></div>
+  </div>
+  <div style="margin-top:12px;font-size:12.5px;color:var(--mute)">
+    Impor master terakhir: {% if last_import %}{{ last_import.file }} · {{ last_import.waktu[:16]|replace('T', ' ') }} · {{ last_import.valid }} baris{% else %}belum ada{% endif %}.
+    Data eksisting: {% if last_base %}{{ last_base.file }} · {{ last_base.baris }} kunjungan, {{ last_base.hari }} hari{% else %}belum diimpor (unggah jadwal driver untuk KPI eksisting){% endif %}.
+  </div>
+</section>
+
+<div class="row">
+  <section class="card" style="flex:3 1 520px">
+    <div class="card-head">
+      <div><h2>Peta sebaran BSU</h2><p class="sub">Klaster per wilayah (Kota Bandung, Kab. Bandung, Kab. Bandung Barat, Cimahi) · perbesar peta untuk melihat per kecamatan lalu per titik · klik peta untuk mengisi koordinat di form</p></div>
+      <div class="seg" role="group" aria-label="Tampilan peta"><button type="button" class="segbtn on" data-mapmode="klaster" aria-pressed="true">Klaster wilayah</button><button type="button" class="segbtn" data-mapmode="titik" aria-pressed="false">Semua titik</button></div>
+    </div>
+    <div id="map" class="map" role="region" aria-label="Peta sebaran BSU"></div>
+    <div class="legend" id="wil-legend">{% for w in wil_list %}<button type="button" class="wl" data-wil="{{ w }}" title="Perbesar ke {{ w }}"><i class="dot" style="background:{{ wil_color[w] }}"></i>{{ w }} <b>{{ wc.get(w, 0) }}</b></button>{% endfor %}<span style="font-size:11px;color:var(--mute)">Batas wilayah: BPS 2020 via HDX (CC BY-IGO)</span></div>
+    <div class="legend">{% for gname in groups %}<span><i class="dot" style="background:{{ colors[gname] }}"></i>{{ gname }} ({{ gc.get(gname, 0) }})</span>{% endfor %}<span><i style="width:10px;height:10px;border-radius:2px;background:#13261B"></i>Depot Pusat</span></div>
+  </section>
+  <div class="col" style="flex:2 1 380px">
+    <section class="card">{{ head('BSU aktif per wilayah', 'Ditentukan otomatis dari koordinat · klik untuk rincian kecamatan') }}
+      <div class="hbars">{% for w in wil_list %}{% set n = wc.get(w, 0) %}<div class="hbar"><span>{{ w }}</span><div class="track"><div class="fill" style="width:{{ n / wmax * 100 }}%;background:{{ wil_color[w] }}"></div></div><span class="val">{{ n }}</span></div>{% endfor %}</div>
+      {% for w in wil_list %}{% if wil_kec[w] %}<details class="kecdet"><summary>{{ w }} · {{ wil_kec[w]|length }} kecamatan</summary>
+        <div class="kecgrid">{% for k, n in wil_kec[w] %}<a href="{{ url_for('main.master', q=q, kat=kat, wil=w, status=status) }}#tabel-bsu"><span>{{ k }}</span><b>{{ n }}</b></a>{% endfor %}</div></details>{% endif %}{% endfor %}
+    </section>
+    <section class="card">{{ head('BSU per kategori frekuensi', 'Kategori gabungan diambil frekuensi tersering') }}
+      <div class="hbars">{% for gname in groups %}{% set n = gc.get(gname, 0) %}<div class="hbar"><span>{{ gname }}</span><div class="track"><div class="fill" style="width:{{ n / gmax * 100 }}%;background:{{ colors[gname] }}"></div></div><span class="val">{{ n }}</span></div>{% endfor %}</div>
+    </section>
+    <section class="card">{{ head('BSU per hari penjemputan') }}
+      <div class="hbars">{% for h, n in hari %}<div class="hbar"><span>{{ h }}</span><div class="track"><div class="fill" style="width:{{ n / hmax * 100 }}%"></div></div><span class="val">{{ n }}</span></div>{% endfor %}</div>
+    </section>
+  </div>
+</div>
+
+<div class="row">
+  <section class="card" style="flex:3 1 640px">
+    <div class="card-head">
+      <div id="tabel-bsu"><h2>Tabel master BSU</h2><p class="sub">Tambah, ubah, nonaktifkan, atau hapus data BSU langsung dari tabel</p></div>
+      <form method="get" class="actions" style="gap:8px">
+        <label class="sr" for="cari">Cari BSU</label><input id="cari" name="q" value="{{ q }}" placeholder="Cari nama, kode, atau node…" class="ctl inline" style="width:210px">
+        <label class="sr" for="fk">Filter kategori</label><select id="fk" name="kat" class="ctl inline" onchange="this.form.submit()"><option value="">Semua kategori</option>{% for gname in groups %}<option{{ ' selected' if kat == gname }}>{{ gname }}</option>{% endfor %}</select>
+        <label class="sr" for="fs">Filter status</label><select id="fs" name="status" class="ctl inline" onchange="this.form.submit()">{% for v, t in [('aktif','Status: Aktif'),('nonaktif','Status: Nonaktif'),('semua','Semua status')] %}<option value="{{ v }}"{{ ' selected' if status == v }}>{{ t }}</option>{% endfor %}</select>
+        <label class="sr" for="fw">Filter wilayah</label><select id="fw" name="wil" class="ctl inline" onchange="this.form.submit()"><option value="">Semua wilayah</option>{% for w in wil_list %}<option{{ ' selected' if wil == w }}>{{ w }}</option>{% endfor %}</select>
+        <button class="btn" type="submit">Cari</button>
+      </form>
+    </div>
+    <div id="bulkbar" class="bulkbar" hidden>
+      <b class="cnt">0 baris dipilih</b>
+      <button type="button" class="btn sm" data-open-dialog="dlg-hapus" data-bulk="1">Nonaktifkan / hapus</button>
+      <form method="post" action="{{ url_for('main.bsu_activate') }}" onsubmit="this.ids.value=[...document.querySelectorAll('input.rowsel:checked')].map(b=>b.value).join(',')"><input type="hidden" name="ids"><button class="btn sm" type="submit">Aktifkan</button></form>
+      <a class="btn sm" href="#" onclick="this.href='{{ url_for('main.master_export') }}?ids='+[...document.querySelectorAll('input.rowsel:checked')].map(b=>b.value).join(',')">Ekspor terpilih</a>
+    </div>
+    <div class="tblwrap"><table class="tbl" style="min-width:900px">
+      <thead><tr><th style="width:36px"><input type="checkbox" id="selall" aria-label="Pilih semua"></th><th>Node</th><th>Nama BSU / Instansi</th><th>Kode</th><th>Wilayah</th><th>Kategori</th><th>Hari jemput</th><th>Jam layanan</th><th class="r">Demand (kg)</th><th>Status</th><th class="c">Aksi</th></tr></thead>
+      <tbody>
+      {% for b in rows %}{% set grp = b.kategori %}
+        <tr{{ ' class="sel"'|safe if edit and edit.node_id == b.node_id }}>
+          <td><input type="checkbox" class="rowsel" value="{{ b.node_id }}" aria-label="Pilih {{ b.nama }}"></td>
+          <td class="m">{{ b.node_id }}</td><td class="nm">{{ b.nama }}</td><td>{{ b.kode or '-' }}</td>
+          <td style="white-space:nowrap"><span class="dot" style="background:{{ wil_color.get(b.wil) }}"></span>{{ b.wil }}{% if b.kec %}<br><span style="font-size:11.5px;color:var(--mute)">Kec. {{ b.kec }}</span>{% endif %}</td>
+          <td>{% set gname = b.grp if b.grp is defined else '' %}<span class="dot" style="background:{{ colors.get(b.grp, '#16A34A') }}"></span>{{ b.grp }}</td>
+          <td>{{ b.hari }}</td><td>{{ b.jam_mulai }}–{{ b.jam_selesai }}</td><td class="r b">{{ b.demand|num(1 if b.demand % 1 else 0) }}</td>
+          <td><span class="badge {{ 'on' if b.aktif else 'off' }}">{{ 'Aktif' if b.aktif else 'Nonaktif' }}</span></td>
+          <td style="padding:6px 12px"><div style="display:flex;gap:6px;justify-content:center">
+            <a class="iconbtn" href="{{ url_for('main.master', edit=b.node_id, q=q, kat=kat, wil=wil, status=status, page=page) }}#form-bsu" aria-label="Ubah {{ b.nama }}" title="Ubah data">{{ icon('edit', 17, '#166534') }}</a>
+            <button type="button" class="iconbtn red" aria-label="Hapus {{ b.nama }}" title="Hapus data" data-open-dialog="dlg-hapus" data-setids="{{ b.node_id }}" data-setnama="{{ b.nama }}">{{ icon('trash', 17, '#B91C1C') }}</button>
+          </div></td>
+        </tr>
+      {% else %}<tr><td colspan="10" class="m">Tidak ada data. Impor file master atau ubah filter.</td></tr>{% endfor %}
+      </tbody></table></div>
+    <div class="pager"><span>Menampilkan {{ ((page - 1) * 15 + 1) if total else 0 }}–{{ [page * 15, total]|min }} dari {{ total }} BSU</span>
+      <div class="pg">
+        {% if page > 1 %}<a href="{{ url_for('main.master', q=q, kat=kat, wil=wil, status=status, page=page - 1) }}">Sebelumnya</a>{% endif %}
+        {% for p in range([1, page - 2]|max, [pages, page + 2]|min + 1) %}{% if p == page %}<span class="cur">{{ p }}</span>{% else %}<a href="{{ url_for('main.master', q=q, kat=kat, wil=wil, status=status, page=p) }}">{{ p }}</a>{% endif %}{% endfor %}
+        {% if page < pages %}<a href="{{ url_for('main.master', q=q, kat=kat, wil=wil, status=status, page=page + 1) }}">Berikutnya</a>{% endif %}
+      </div></div>
+  </section>
+
+  <section class="card focus" id="form-bsu" style="flex:1 1 340px;max-width:420px">
+    <div class="card-head"><div><div style="font-size:12px;font-weight:700;color:var(--g);letter-spacing:.04em">{{ 'FORM UBAH BSU' if edit else 'FORM TAMBAH BSU' }}</div><h2 style="margin-top:4px;font-size:17px;font-weight:800">{{ ('N' ~ edit.node_id ~ ' · ' ~ edit.nama) if edit else 'BSU baru' }}</h2></div>
+      {% if edit %}<a class="iconbtn" href="{{ url_for('main.master') }}#form-bsu" aria-label="Tutup form" style="color:var(--mute);font-size:18px">×</a>{% endif %}</div>
+    {% if edit and edit.is_depot %}<div class="warn-box">Depot tidak dapat diubah dari form ini. Perbarui lewat impor master.</div>{% else %}
+    <form class="form" method="post" action="{{ url_for('main.bsu_save', nid=edit.node_id) if edit else url_for('main.bsu_save') }}">
+      <div class="g2">{{ field('Node ID', 'node_display', (edit.node_id ~ ' (otomatis)') if edit else 'otomatis', 'e-node', attrs='disabled') }}{{ field('Kode customer', 'kode', edit.kode if edit else '', 'e-kode') }}</div>
+      {{ field('Nama BSU / instansi', 'nama', edit.nama if edit else '', 'e-nama', attrs='required') }}
+      {{ field('Alamat / link Google Maps', 'alamat', edit.alamat if edit else '', 'e-alamat') }}
+      <div class="g2">{{ field('Latitude', 'lat', edit.lat if edit else '', 'f-lat', attrs='required inputmode="decimal"') }}{{ field('Longitude', 'lng', edit.lng if edit else '', 'f-lng', attrs='required inputmode="decimal"') }}</div>
+      <div style="font-size:12px;color:var(--mute);margin-top:-4px">Atau klik titik di peta sebaran untuk mengisi koordinat.</div>
+      <div class="g2">{{ field('Kontak', 'kontak', edit.kontak if edit else '', 'e-kontak') }}{{ field('Estimasi demand (kg)', 'demand', ('%g' % edit.demand) if edit and edit.demand is not none else '', 'e-demand', 'number', 'required min="0.1" step="0.1"') }}</div>
+      <div class="field"><label for="e-kat">Kategori / frekuensi</label><input id="e-kat" name="kategori" list="kat-list" value="{{ edit.kategori if edit else 'Rutin Bulanan (1x/Bulan)' }}"><datalist id="kat-list">{% for k in kategori_opsi %}<option value="{{ k }}">{% endfor %}</datalist></div>
+      <div class="field"><span class="lab">Hari penjemputan</span><div class="chips" role="group" aria-label="Hari penjemputan">
+        {% for h in hari_list %}<label class="chip"><input type="checkbox" name="hari" value="{{ h }}"{{ ' checked' if h in form_hari }}><span>{{ h }}</span></label>{% endfor %}
+        <label class="chip"><input type="checkbox" name="hari" value="Fleksibel"{{ ' checked' if form_flex }}><span>Fleksibel</span></label></div></div>
+      {{ field('Waktu pelayanan (menit) · kosong = default ' ~ st.layanan_menit, 'layanan_menit', ('%g' % edit.layanan_menit) if edit and edit.layanan_menit is not none else '', 'e-lay', 'number', 'min="0" step="0.1"') }}
+      <div class="g2">{{ field('Jam mulai', 'jam_mulai', edit.jam_mulai if edit else '08:00', 'e-jm', 'time') }}{{ field('Jam selesai', 'jam_selesai', edit.jam_selesai if edit else '16:00', 'e-js', 'time') }}</div>
+      <div class="field"><label for="e-cat">Catatan khusus</label><textarea id="e-cat" name="catatan" rows="2">{{ edit.catatan if edit else '-' }}</textarea></div>
+      <label class="check" for="e-aktif"><input id="e-aktif" name="aktif" type="checkbox"{{ ' checked' if (not edit) or edit.aktif }}>BSU aktif (ikut dioptimasi)</label>
+      <div class="warn-box">Koordinat baru atau diubah? Jarak dan waktu BSU ini diisi estimasi sementara (garis lurus × {{ st.faktor_jalan }}; {{ st.kecepatan_kmj }} km/jam) sampai matriks baru diimpor.</div>
+      <div class="actions"><button class="btn primary" type="submit">{{ 'Simpan perubahan' if edit else 'Tambah BSU' }}</button><a class="btn" href="{{ url_for('main.master') }}">Batal</a></div>
+    </form>{% endif %}
+  </section>
+</div>
+
+<div class="row" id="armada">
+  <section class="card" style="flex:2 1 560px">
+    <div class="card-head"><div><h2>Data armada</h2><p class="sub">Kendaraan berstatus Aktif dipakai di Command Center</p></div>
+      <button type="button" class="btn" data-open-dialog="dlg-kend" data-setid="" data-setnopol="" data-setjenis="Granmax" data-setkapasitas="1000" data-setmaks_trip="2" data-setstatus="Aktif" data-setjudul="Tambah kendaraan">{{ icon('plus', 18) }}Tambah kendaraan</button></div>
+    <div class="tblwrap"><table class="tbl" style="min-width:520px"><thead><tr><th>Nopol</th><th>Jenis</th><th class="r">Kapasitas (kg)</th><th class="c">Maks. trip</th><th>Status</th><th>Aksi</th></tr></thead><tbody>
+      {% for k in kendaraan %}<tr><td class="b">{{ k.nopol }}</td><td>{{ k.jenis }}</td><td class="r">{{ k.kapasitas|num }}</td><td class="c">{{ k.maks_trip }}</td>
+        <td><span class="badge {{ 'on' if k.status == 'Aktif' else 'off' }}">{{ k.status }}</span></td>
+        <td style="padding:6px 10px"><div style="display:flex;gap:6px">
+          <button type="button" class="iconbtn" aria-label="Ubah kendaraan {{ k.nopol }}" data-open-dialog="dlg-kend" data-setid="{{ k.id }}" data-setnopol="{{ k.nopol }}" data-setjenis="{{ k.jenis }}" data-setkapasitas="{{ k.kapasitas|int }}" data-setmaks_trip="{{ k.maks_trip }}" data-setstatus="{{ k.status }}" data-setjudul="Ubah kendaraan">{{ icon('edit', 17, '#166534') }}</button>
+          <form method="post" action="{{ url_for('main.kendaraan_delete', kid=k.id) }}" onsubmit="return confirm('Hapus kendaraan {{ k.nopol }}?')"><button class="iconbtn red" type="submit" aria-label="Hapus kendaraan {{ k.nopol }}">{{ icon('trash', 17, '#B91C1C') }}</button></form>
+        </div></td></tr>{% endfor %}
+    </tbody></table></div>
+    <h3>Parameter operasional</h3>
+    <form method="post" action="{{ url_for('main.settings_save') }}">
+      <div class="gauto">
+        {{ field('Waktu layanan default (menit)', 'layanan_menit', st.layanan_menit, 'p-lay', 'number') }}
+        {{ field('Jam mulai', 'jam_mulai', st.jam_mulai, 'p-mulai', 'time') }}
+        {{ field('Jam selesai', 'jam_selesai', st.jam_selesai, 'p-selesai', 'time') }}
+        {{ field('Waktu bongkar (menit)', 'bongkar_menit', st.bongkar_menit, 'p-bongkar', 'number') }}
+        {{ field('Penalti opsional (m per kg)', 'penalti_opsional', st.penalti_opsional, 'p-pen', 'number') }}
+        {{ field('Faktor jalan estimasi', 'faktor_jalan', st.faktor_jalan, 'p-faktor') }}
+        {{ field('Kecepatan estimasi (km/jam)', 'kecepatan_kmj', st.kecepatan_kmj, 'p-v', 'number') }}
+      </div>
+      <div style="margin-top:14px"><button class="btn primary" type="submit">Simpan parameter</button></div>
+    </form>
+  </section>
+  <div class="col" style="flex:1 1 320px">
+  <section class="card" id="lalin">
+    {{ head('Peta jalan & lalu lintas', 'Rute di peta mengikuti jalan; ETA memperhitungkan jam sibuk') }}
+    <div class="col" style="gap:8px;font-size:13px;margin-bottom:14px">
+      <div><span class="badge {{ 'on' if map_status.osrm else 'red' }}">{{ 'Aktif' if map_status.osrm else 'Tidak aktif' }}</span> <b>Rute jalan OSRM</b> <span style="color:var(--mute)">· {{ map_status.osrm_url or '—' }} ({{ map_status.osrm_msg }})</span></div>
+      <div><span class="badge {{ 'on' if map_status.tomtom else 'off' }}">{{ 'Aktif' if map_status.tomtom else 'Opsional' }}</span> <b>Lalu lintas TomTom</b> <span style="color:var(--mute)">· {{ 'lapisan lalu lintas + ETA pola lalu lintas' if map_status.tomtom else 'isi TOMTOM_API_KEY untuk lapisan lalu lintas' }}</span></div>
+    </div>
+    <form method="post" action="{{ url_for('main.settings_save') }}" class="form">
+      <input type="hidden" name="lalin_form" value="1">
+      <label class="check" for="lalin-on"><input id="lalin-on" type="checkbox" name="lalin_aktif"{{ ' checked' if st.lalin_aktif == '1' }}>Pakai profil jam sibuk untuk ETA, KPI, dan solver</label>
+      <div class="field"><label for="lalin-prof">Profil jam sibuk (jam-jam = pengali waktu tempuh)</label><textarea id="lalin-prof" name="lalin_profil" rows="2">{{ st.lalin_profil }}</textarea></div>
+      <div style="font-size:12.5px;color:var(--mute)">Rata-rata pengali selama jam operasional: ×{{ lalin_avg|num(2) }}. Solver memakai rata-rata ini; jadwal dan KPI memakai pengali sesuai jam keberangkatan tiap ruas. Berlaku untuk optimasi berikutnya.</div>
+      <div><button class="btn primary" type="submit">Simpan pengaturan lalu lintas</button></div>
+    </form>
+  </section>
+  <section class="card">
+    {{ head('Temuan data', 'Dari impor terakhir dan pemeriksaan otomatis') }}
+    {% if temuan %}<ol style="margin:0;padding-left:20px;display:flex;flex-direction:column;gap:10px;font-size:13.5px;line-height:1.5">{% for t in temuan[:12] %}<li>{{ t }}</li>{% endfor %}</ol>
+    {% if temuan|length > 12 %}<p class="sub">… dan {{ temuan|length - 12 }} temuan lain.</p>{% endif %}
+    {% else %}<p class="sub">Tidak ada temuan.</p>{% endif %}
+  </section>
+  </div>
+</div>
+
+<dialog id="dlg-hapus" aria-labelledby="dlg-hapus-t">
+  <form method="post" action="{{ url_for('main.bsu_delete') }}" style="display:flex;flex-direction:column;gap:16px">
+    <input type="hidden" name="ids" data-fill="ids">
+    <div style="display:flex;gap:14px;align-items:flex-start"><div style="width:44px;height:44px;border-radius:12px;background:#FEE2E2;display:flex;align-items:center;justify-content:center;flex:none">{{ icon('trash', 22, '#B91C1C') }}</div>
+      <div><h2 id="dlg-hapus-t">Hapus <span data-fill="nama">BSU</span>?</h2><p style="margin:6px 0 0;font-size:13.5px;color:var(--mute);line-height:1.5">BSU yang pernah dipakai di skenario optimasi atau data eksisting sebaiknya dinonaktifkan agar riwayatnya tetap utuh.</p></div></div>
+    <fieldset style="border:0;margin:0;padding:0;display:flex;flex-direction:column;gap:10px"><legend class="sr">Pilihan hapus</legend>
+      <label class="opt"><input type="radio" name="mode" value="nonaktif" checked><span><b>Nonaktifkan (disarankan)</b><br><small>Tidak ikut optimasi berikutnya; riwayat dan matriks tetap utuh.</small></span></label>
+      <label class="opt"><input type="radio" name="mode" value="permanen"><span><b>Hapus permanen</b><br><small>Baris BSU dan baris/kolom matriksnya ikut dihapus.</small></span></label></fieldset>
+    <div class="actions" style="justify-content:flex-end"><button type="button" class="btn" data-close>Batal</button><button type="submit" class="btn danger">Nonaktifkan BSU</button></div>
+  </form>
+</dialog>
+
+<dialog id="dlg-kend" aria-labelledby="dlg-kend-t">
+  <form method="post" action="{{ url_for('main.kendaraan_save') }}" class="form">
+    <h2 id="dlg-kend-t" data-fill="judul">Kendaraan</h2>
+    <input type="hidden" name="id" data-fill="id">
+    <div class="g2"><div class="field"><label for="k-nopol">Nopol</label><input id="k-nopol" name="nopol" data-fill="nopol" required></div><div class="field"><label for="k-jenis">Jenis</label><input id="k-jenis" name="jenis" data-fill="jenis"></div>
+      <div class="field"><label for="k-kap">Kapasitas (kg)</label><input id="k-kap" name="kapasitas" type="number" data-fill="kapasitas"></div><div class="field"><label for="k-trip">Maks. trip/hari</label><input id="k-trip" name="maks_trip" type="number" min="1" data-fill="maks_trip"></div></div>
+    <div class="field"><label for="k-status">Status</label><select id="k-status" name="status" data-fill="status"><option>Aktif</option><option>Cadangan</option><option>Nonaktif</option></select></div>
+    <div class="actions" style="justify-content:flex-end"><button type="button" class="btn" data-close>Batal</button><button type="submit" class="btn primary">Simpan</button></div>
+  </form>
+</dialog>
+{% endblock %}
+{% block scripts %}
+<script type="application/json" id="mapdata">{{ mapdata|tojson }}</script>
+<script>BSB.pointsMap(document.getElementById("map"), BSB.readJSON("mapdata"));</script>
+{% endblock %}

@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, stat, head %}
+{% block title %}Monitoring & Rekap{% endblock %}
+{% block h1 %}Operational Monitoring &amp; Download Rekap{% endblock %}
+{% block sub %}Hilirisasi laporan: jadwal siap pakai untuk admin dan driver{% endblock %}
+{% block actions %}
+{% if runs %}<form method="get" class="actions"><label class="sr" for="runsel">Hasil optimasi</label>
+<select id="runsel" name="run" class="ctl inline" style="height:44px;max-width:380px" onchange="this.form.submit()">{% for r in runs %}<option value="{{ r.id }}"{{ ' selected' if run and r.id == run.id }}>#{{ r.id }} · {{ r.nama }}</option>{% endfor %}</select></form>{% endif %}
+{% if run %}<a class="btn primary" href="{{ url_for('main.rekap_download', rid=run.id, jenis='bulanan') }}">{{ icon('down', 18) }}Unduh semua rekap</a>{% endif %}
+{% endblock %}
+{% block content %}
+{% if not run %}
+<div class="warn-box">{{ icon('warn', 18, '#92400E') }}<span>Belum ada hasil optimasi yang selesai. Jalankan optimasi di <a href="{{ url_for('main.command') }}">Command Center</a>.</span></div>
+{% else %}
+<div class="stats">{% for v in per_veh %}{{ stat(v.veh, v.km|num(1) ~ ' km', v.trip ~ ' trip · ' ~ v.n ~ ' kunjungan · ' ~ v.kg|num ~ ' kg · selesai ' ~ v.end|hhmm) }}{% endfor %}</div>
+<div class="row">
+  <section class="card" style="flex:3 1 640px">
+    {{ head('Kalender operasional ' ~ bulan, 'Jumlah kunjungan dan jarak hasil optimasi per hari · klik tanggal') }}
+    <div class="tblwrap"><div class="cal">
+      {% for h in ['Senin','Selasa','Rabu','Kamis','Jumat','Sabtu','Minggu'] %}<div class="h">{{ h }}</div>{% endfor %}
+      {% for c in cal %}
+        {% if not c %}<div class="d empty"></div>
+        {% elif c.v %}<a class="d{{ ' sel' if c.iso == day }}" href="{{ url_for('main.rekap', run=run.id, tanggal=c.iso) }}"><b>{{ c.d }}</b><div class="a">{{ c.v.n }} kunjungan</div><div class="s">{{ c.v.km|num(1) }} km · {{ c.v.trip }} trip</div></a>
+        {% else %}<div class="d off"><b>{{ c.d }}</b><div class="a">Tidak ada jadwal</div></div>{% endif %}
+      {% endfor %}
+    </div></div>
+  </section>
+  <section class="card" style="flex:1 1 340px">
+    {{ head('Unduh rekap') }}
+    <div class="col" style="gap:10px">
+      <div class="dl" style="align-items:flex-start"><div class="ic">{{ icon('down', 20, '#166534') }}</div><div class="t" style="flex:1"><b>Jadwal rute per minggu / per bulan (Excel)</b><div>Ringkasan periode + satu sheet per hari, dikelompokkan per kendaraan dan trip</div>
+        <form method="get" action="{{ url_for('main.rekap_download', rid=run.id, jenis='periode') }}" style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+          <label class="sr" for="pm">Periode</label><select id="pm" name="minggu" class="ctl inline" style="height:40px;font-size:13px;flex:1;min-width:180px">
+            <option value="">Satu bulan penuh ({{ bulan }})</option>{% for m in minggu %}<option value="{{ m.no }}"{{ ' selected' if m.no == minggu_ini }}>{{ m.label }}</option>{% endfor %}</select>
+          <button class="btn primary" type="submit" style="height:40px;font-size:13px">Unduh</button></form></div></div>
+      {% for j, t, s in [('harian', 'Jadwal harian per driver (Excel)', 'Hari terpilih; format mirip jadwal driver, siap dibagikan ke grup WA'),
+                          ('bulanan', 'Rekap periode (Excel)', 'Semua hari, kendaraan, trip, ringkasan, dan BSU tidak terlayani'),
+                          ('kpi', 'Laporan KPI (PDF)', '8 KPI eksisting vs optimasi dan tabel per hari'),
+                          ('rute', 'Rute per kendaraan (Excel)', 'Daftar titik, koordinat, estimasi tiba, muatan kumulatif')] %}
+      <div class="dl"><div class="ic">{{ icon('down', 20, '#166534') }}</div><div class="t"><b>{{ t }}</b><div>{{ s }}</div></div><a class="btn primary" style="height:40px;font-size:13px" href="{{ url_for('main.rekap_download', rid=run.id, jenis=j, tanggal=day) }}">Unduh</a></div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+<section class="card">
+  <div class="card-head"><div><h2>Jadwal {{ day|tgl }}</h2><p class="sub">{{ rows|length }} kunjungan · {{ per_veh|length }} kendaraan · {{ per_veh|sum(attribute='trip') }} trip</p></div>
+    <form method="get" class="actions" style="gap:8px"><input type="hidden" name="run" value="{{ run.id }}"><input type="hidden" name="tanggal" value="{{ day }}">
+      <label class="sr" for="rk">Kendaraan</label><select id="rk" name="kendaraan" class="ctl inline" onchange="this.form.submit()"><option value="">Semua kendaraan</option>{% for v in vehs %}<option{{ ' selected' if v == veh_f }}>{{ v }}</option>{% endfor %}</select>
+      <a class="btn" href="{{ url_for('main.rekap_download', rid=run.id, jenis='harian', tanggal=day) }}">{{ icon('down', 18) }}Unduh jadwal hari ini</a></form></div>
+  <div class="tblwrap"><table class="tbl" style="min-width:820px"><thead><tr><th>Kendaraan</th><th>Trip</th><th>Urutan</th><th>Nama BSU / Instansi</th><th>Kode</th><th>Time window</th><th>Estimasi tiba</th><th class="r">Muatan (kg)</th></tr></thead>
+    <tbody>{% for r in rows %}<tr><td><span class="dot" style="background:{{ r.c }};width:10px;height:10px"></span>{{ r.veh }}</td><td>Trip {{ r.trip }}</td><td>{{ r.no }}</td><td class="nm">{{ r.nama }}</td><td>{{ r.kode }}</td><td>{{ r.tw }}</td><td>{{ r.tiba }}</td><td class="r b">{{ r.kg|num }}</td></tr>{% endfor %}</tbody></table></div>
+</section>
+{% endif %}
+{% endblock %}

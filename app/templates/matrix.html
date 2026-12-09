@@ -1,0 +1,217 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, stat, head %}
+{% block title %}Matrix Viewer{% endblock %}
+{% block h1 %}Distance &amp; Time Matrix Viewer{% endblock %}
+{% block sub %}Matriks jarak dan waktu tempuh antar-titik dari file master{% endblock %}
+{% block actions %}{% if not empty %}<a class="btn" href="{{ url_for('main.master_export') }}">{{ icon('down', 18) }}Unduh matriks (Excel)</a>{% endif %}{% endblock %}
+{% block content %}
+{% if empty %}
+<div class="warn-box">{{ icon('warn', 18, '#92400E') }}<span>Matriks belum tersedia. Impor file master di menu <a href="{{ url_for('main.master') }}">Master Data BSU</a>.</span></div>
+{% else %}
+<div class="stats">
+  {{ stat('Ukuran matriks', st.n ~ ' × ' ~ st.n, (st.n - 1) ~ ' BSU + Depot Pusat', True) }}
+  {{ stat('Simetris', 'Ya' if st.sym else 'Tidak', 'Jarak dan waktu A→B = B→A' if st.sym else 'Ada pasangan A→B ≠ B→A') }}
+  {{ stat('Sel kosong', st.nan|num, 'Setelah perbaikan pergeseran kolom') }}
+  {{ stat('Jarak antar-titik', st.min|num(2) ~ '–' ~ st.max|num(1) ~ ' km', 'Rata-rata dari depot ' ~ st.dep_mean|num(1) ~ ' km') }}
+  {{ stat('Kecepatan rata-rata', '±' ~ st.speed|num(0) ~ ' km/jam', (st.estimasi|num ~ ' sel estimasi') if st.estimasi else 'Dari rasio jarak ÷ waktu') }}
+</div>
+
+<div class="row">
+  <section class="card" style="flex:2 1 520px">
+    {{ head('Cek jarak dan waktu antar-titik') }}
+    <form method="get" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px;align-items:end">
+      <input type="hidden" name="nodes" value="{{ nodes_raw }}">
+      <div class="field"><label for="asal">Titik asal</label><select id="asal" name="asal">{% for i, n in nodes %}<option value="{{ i }}"{{ ' selected' if i == asal }}>N{{ i }} · {{ n }}</option>{% endfor %}</select></div>
+      <div class="field"><label for="tujuan">Titik tujuan</label><select id="tujuan" name="tujuan">{% for i, n in nodes %}<option value="{{ i }}"{{ ' selected' if i == tujuan }}>N{{ i }} · {{ n }}</option>{% endfor %}</select></div>
+      <button class="btn primary" type="submit" style="height:40px;justify-content:center">Tampilkan</button>
+    </form>
+    <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:16px">
+      <div style="background:var(--g-soft);border-radius:12px;padding:14px 16px"><div style="font-size:12.5px;color:var(--g);font-weight:700">JARAK</div><div style="font-size:28px;font-weight:800;color:var(--g)">{{ km|num(2) }} km</div></div>
+      <div style="background:#E8F0FB;border-radius:12px;padding:14px 16px"><div style="font-size:12.5px;color:#1D4ED8;font-weight:700">WAKTU TEMPUH</div><div style="font-size:28px;font-weight:800;color:#1D4ED8">{{ mn|num(1) }} menit</div></div>
+      <div style="background:var(--bg);border-radius:12px;padding:14px 16px"><div style="font-size:12.5px;color:var(--mute);font-weight:700">KECEPATAN RATA-RATA</div><div style="font-size:28px;font-weight:800">{{ (km / (mn / 60))|num(1) if mn else '—' }} km/jam</div></div>
+    </div>
+    {% if est %}<div class="warn-box" style="margin-top:14px">{{ icon('warn', 18, '#92400E') }}<span>Nilai ini masih <b>estimasi</b> (garis lurus × faktor jalan) karena salah satu titik baru ditambahkan atau koordinatnya diubah.</span></div>
+    {% else %}<div class="warn-box" style="margin-top:14px">{{ icon('warn', 18, '#92400E') }}<span>Bila sheet Matriks Waktu di file asli bergeser satu baris (kolom N29 dst.), sistem menggeser kembali kolom tersebut otomatis saat file diimpor.</span></div>{% endif %}
+  </section>
+  <section class="card" style="flex:1 1 360px">
+    {{ head('Heatmap jarak (' ~ heat_ids|length ~ ' titik)', 'Makin gelap = makin jauh (maks. ' ~ hmax|num(1) ~ ' km)') }}
+    <svg viewBox="0 0 {{ 70 + heat_ids|length * 30 }} {{ 40 + heat_ids|length * 30 }}" width="100%" role="img" aria-label="Heatmap jarak antar titik" style="display:block;max-width:520px">
+      {% for h in heat %}<rect x="{{ h.x }}" y="{{ h.y }}" width="29" height="29" rx="3" fill="#15803D" fill-opacity="{{ h.o }}"><title>{{ h.t }}</title></rect>{% endfor %}
+      {% for i in heat_ids %}<text x="{{ 60 + loop.index0 * 30 + 15 }}" y="22" font-size="10.5" text-anchor="middle" fill="#4B5D52">N{{ i }}</text><text x="54" y="{{ 30 + loop.index0 * 30 + 19 }}" font-size="10.5" text-anchor="end" fill="#4B5D52">N{{ i }}</text>{% endfor %}
+    </svg>
+  </section>
+</div>
+
+<section class="card">
+  <div class="card-head">
+    <div><h2>Potongan matriks</h2><p class="sub">{{ snip|length }} titik · ubah daftar Node ID untuk melihat titik lain (* = estimasi)</p></div>
+    <div class="actions" style="gap:8px">
+      <form method="get" class="actions" style="gap:8px"><input type="hidden" name="asal" value="{{ asal }}"><input type="hidden" name="tujuan" value="{{ tujuan }}">
+        <label class="sr" for="nodes">Node ID</label><input id="nodes" name="nodes" value="{{ nodes_raw }}" class="ctl inline" style="width:200px" placeholder="0,142,458,…"><button class="btn" type="submit">Terapkan</button></form>
+      <div role="tablist" style="display:flex;background:#EEF3EF;border-radius:10px;padding:4px">
+        <button type="button" role="tab" aria-selected="true" data-tab="t-km" class="tabbtn" style="border:0;border-radius:8px;height:36px;padding:0 14px;font:inherit;font-size:13px;font-weight:700;cursor:pointer">Jarak (km)</button>
+        <button type="button" role="tab" aria-selected="false" data-tab="t-mn" class="tabbtn" style="border:0;border-radius:8px;height:36px;padding:0 14px;font:inherit;font-size:13px;font-weight:600;cursor:pointer">Waktu (menit)</button>
+      </div>
+    </div>
+  </div>
+  {% for tid, T, cap in [('t-km', tkm, 'Jarak (km)'), ('t-mn', tmn, 'Waktu tempuh (menit)')] %}
+  <div id="{{ tid }}" class="tblwrap tabpane"{{ ' hidden' if tid == 't-mn' }}><table class="tbl" style="min-width:640px"><caption class="sr">{{ cap }}</caption>
+    <thead><tr><th>Dari \ Ke</th>{% for i in snip %}<th class="r">{{ 'Depot' if i == 0 else bsu[i].nama[:14] }}<br><span style="font-weight:500;color:var(--mute)">N{{ i }}</span></th>{% endfor %}</tr></thead>
+    <tbody>{% for r in T %}<tr><td class="nm">{{ r.nama }} <span class="m">N{{ r.id }}</span></td>{% for c in r.row %}<td class="r">{{ c.v }}{{ '*' if c.est }}</td>{% endfor %}</tr>{% endfor %}</tbody></table></div>
+  {% endfor %}
+</section>
+
+<section class="card" id="matriks-lengkap">
+  <div class="card-head">
+    <div><h2>Matriks lengkap ({{ st.n }} × {{ st.n }})</h2><p class="sub">Mode <b>Semua</b> menampilkan seluruh baris dan kolom dalam satu tabel yang bisa digulir ke kanan/bawah (seperti Excel). Versi Excel: <a href="{{ url_for('main.master_export') }}">Unduh matriks (Excel)</a>.</p></div>
+  </div>
+  <div class="mx-ctl">
+    <div class="field"><label for="mx-jenis">Data</label><select id="mx-jenis"><option value="km">Jarak (km)</option><option value="menit">Waktu tempuh (menit)</option></select></div>
+    <div class="field"><label for="mx-blok">Tampilan</label><select id="mx-blok"><option value="semua" selected>Semua (gulir seluruh matriks)</option><option value="25x15">25 × 15</option><option value="50x25">50 × 25</option><option value="100x50">100 × 50</option><option value="100x100">100 × 100</option></select></div>
+    <div class="field"><label for="mx-node">Lompat ke Node (baris)</label><div style="display:flex;gap:6px"><input id="mx-node" type="number" min="0" placeholder="mis. 142"><button type="button" class="btn" id="mx-go" style="height:40px">Lompat</button></div></div>
+    <div class="field"><label for="mx-cnode">Kolom mulai dari Node</label><div style="display:flex;gap:6px"><input id="mx-cnode" type="number" min="0" placeholder="mis. 0"><button type="button" class="btn" id="mx-cgo" style="height:40px">Terapkan</button></div></div>
+  </div>
+  <div class="mx-nav" id="mx-nav">
+    <div class="actions" style="gap:6px"><button type="button" class="btn sm" data-mv="r-">◀ Baris</button><button type="button" class="btn sm" data-mv="r+">Baris ▶</button><button type="button" class="btn sm" data-mv="c-">◀ Kolom</button><button type="button" class="btn sm" data-mv="c+">Kolom ▶</button></div>
+    <span id="mx-info" class="sub" role="status">Memuat…</span>
+  </div>
+  <div id="mx-wrap" class="mx-wrap" tabindex="0" aria-label="Tabel matriks lengkap"></div>
+  <div id="vx" class="vx" hidden>
+    <div class="vx-corner">Dari \ Ke</div>
+    <div class="vx-top"><div id="vx-top-in" class="vx-in"></div></div>
+    <div class="vx-left"><div id="vx-left-in" class="vx-in"></div></div>
+    <div class="vx-body" id="vx-body" tabindex="0" aria-label="Seluruh matriks, gulir untuk melihat semua baris dan kolom"><div id="vx-space" class="vx-space"></div><div id="vx-cells" class="vx-in"></div></div>
+  </div>
+  <p class="sub" style="margin-top:8px">Warna sel makin gelap = nilai makin besar. <i>Miring*</i> = estimasi (BSU baru atau koordinat diubah).</p>
+</section>
+
+<div class="row">
+  <section class="card" style="flex:1 1 420px">
+    {{ head('Sebaran jarak BSU dari depot', 'Jumlah BSU per rentang jarak (km)') }}
+    <svg viewBox="0 0 {{ hist.w }} 240" width="100%" role="img" aria-label="Histogram jarak BSU dari depot" style="display:block">
+      <line x1="{{ hist.x0 }}" y1="200" x2="{{ hist.w - 10 }}" y2="200" stroke="#9AAA9F"/>
+      {% for b in hist.bars %}<rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="{{ b.h }}" rx="4" fill="#15803D"/><text x="{{ b.tx }}" y="{{ b.ty }}" font-size="12" font-weight="700" text-anchor="middle" fill="#13261B">{{ b.n }}</text><text x="{{ b.tx }}" y="220" font-size="11" text-anchor="middle" fill="#4B5D52">{{ b.l }}</text>{% endfor %}
+    </svg>
+  </section>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script>
+(function () {
+  var wrap = document.getElementById("mx-wrap");
+  if (!wrap) return;
+  var st = { r0: 0, c0: 0, nr: 50, nc: 25, jenis: "km", ids: [], mode: "semua" };
+  var info = document.getElementById("mx-info");
+  function esc(s) { return String(s).replace(/[&<>"]/g, function (c) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]; }); }
+  function fmt(v, dec) { return v == null ? "—" : v.toLocaleString("id-ID", { minimumFractionDigits: dec, maximumFractionDigits: dec }); }
+  var full = {}, vxOn = false;
+  var vx = document.getElementById("vx"), vb = document.getElementById("vx-body"), vtop = document.getElementById("vx-top-in"),
+      vleft = document.getElementById("vx-left-in"), vcells = document.getElementById("vx-cells"), vspace = document.getElementById("vx-space");
+  var CW = 66, RH = 26, raf = 0;
+  function loadAll() {
+    vxOn = true; wrap.hidden = true; vx.hidden = false; document.getElementById("mx-nav").querySelector(".actions").hidden = true;
+    if (full[st.jenis]) { setupVx(); return; }
+    info.textContent = "Memuat seluruh matriks…";
+    fetch("{{ url_for('main.matrix_all') }}?jenis=" + st.jenis).then(function (r) { return r.json(); }).then(function (d) {
+      var e = {}; d.est.forEach(function (k) { e[k] = 1; }); d.estSet = e;
+      full[st.jenis] = d; st.ids = d.ids; setupVx();
+    }).catch(function () { info.textContent = "Gagal memuat matriks."; });
+  }
+  function setupVx() {
+    var d = full[st.jenis];
+    vspace.style.width = d.n * CW + "px"; vspace.style.height = d.n * RH + "px";
+    info.textContent = (d.satuan === "km" ? "Jarak (km)" : "Waktu tempuh (menit)") + " · " + d.n + " × " + d.n + " (" +
+      (d.n * d.n).toLocaleString("id-ID") + " sel) · gulir tabel untuk melihat semua data";
+    draw();
+  }
+  function draw() {
+    raf = 0; var d = full[st.jenis]; if (!d) return;
+    var sl = vb.scrollLeft, stp = vb.scrollTop, w = vb.clientWidth, h = vb.clientHeight, n = d.n;
+    var c0 = Math.max(0, Math.floor(sl / CW) - 2), c1 = Math.min(n, Math.ceil((sl + w) / CW) + 2);
+    var r0 = Math.max(0, Math.floor(stp / RH) - 4), r1 = Math.min(n, Math.ceil((stp + h) / RH) + 4);
+    var hc = "", hl = "", hb = "";
+    for (var c = c0; c < c1; c++) hc += '<div class="vx-h" style="left:' + c * CW + 'px" title="' + esc(d.names[c]) + '">N' + d.ids[c] + '<span>' + esc(d.names[c].slice(0, 9)) + '</span></div>';
+    for (var r = r0; r < r1; r++) {
+      hl += '<div class="vx-r" style="top:' + r * RH + 'px" title="' + esc(d.names[r]) + '"><b>N' + d.ids[r] + '</b> ' + esc(d.names[r].slice(0, 24)) + '</div>';
+      for (c = c0; c < c1; c++) {
+        var k = r * n + c, v = d.vals[k], a = v == null ? 0 : Math.min(1, v / d.vmax), es = d.estSet[k];
+        hb += '<div class="vx-c' + (a > 0.62 ? " dk" : "") + (es ? " est" : "") + '" style="left:' + c * CW + 'px;top:' + r * RH +
+          'px;background:rgba(21,128,61,' + (a * 0.85).toFixed(3) + ')" title="N' + d.ids[r] + ' → N' + d.ids[c] + '">' + fmt(v, d.dec) + (es ? "*" : "") + "</div>";
+      }
+    }
+    vtop.innerHTML = hc; vleft.innerHTML = hl; vcells.innerHTML = hb;
+    vtop.style.transform = "translateX(" + -sl + "px)"; vleft.style.transform = "translateY(" + -stp + "px)";
+  }
+  vb.addEventListener("scroll", function () { if (!raf) raf = requestAnimationFrame(draw); }, { passive: true });
+  window.addEventListener("resize", function () { if (vxOn && !raf) raf = requestAnimationFrame(draw); });
+  function load() {
+    if (st.mode === "semua") { loadAll(); return; }
+    vxOn = false; wrap.hidden = false; vx.hidden = true; document.getElementById("mx-nav").querySelector(".actions").hidden = false;
+    info.textContent = "Memuat…";
+    var url = "{{ url_for('main.matrix_block') }}?jenis=" + st.jenis + "&r0=" + st.r0 + "&c0=" + st.c0 + "&nr=" + st.nr + "&nc=" + st.nc;
+    fetch(url).then(function (r) { return r.json(); }).then(function (d) {
+      st.ids = d.ids; st.n = d.n;
+      var dec = d.satuan === "menit" ? 1 : 2;
+      var h = '<table class="mx"><thead><tr><th class="corner">Dari \\ Ke</th>';
+      d.cols.forEach(function (c) { h += '<th title="' + esc(c[1]) + '">N' + c[0] + '<span>' + esc(c[1].slice(0, 12)) + '</span></th>'; });
+      h += "</tr></thead><tbody>";
+      d.rows.forEach(function (r, i) {
+        h += '<tr><th scope="row" title="' + esc(r[1]) + '">N' + r[0] + ' <span>' + esc(r[1].slice(0, 22)) + "</span></th>";
+        d.vals[i].forEach(function (v, j) {
+          var a = v == null ? 0 : Math.min(1, v / d.vmax) * 0.45;
+          var e = d.est[i][j];
+          h += '<td style="background:rgba(21,128,61,' + a.toFixed(3) + ')"' + (e ? ' class="est"' : "") + ">" + fmt(v, dec) + (e ? "*" : "") + "</td>";
+        });
+        h += "</tr>";
+      });
+      wrap.innerHTML = h + "</tbody></table>";
+      var rl = d.rows.length ? d.rows[d.rows.length - 1][0] : 0, cl = d.cols.length ? d.cols[d.cols.length - 1][0] : 0;
+      info.textContent = (d.satuan === "km" ? "Jarak (km)" : "Waktu tempuh (menit)") + " · baris N" + d.rows[0][0] + "–N" + rl +
+        " · kolom N" + d.cols[0][0] + "–N" + cl + " · dari " + d.n + " titik";
+      document.querySelectorAll("[data-mv]").forEach(function (b) {
+        var k = b.dataset.mv;
+        b.disabled = (k === "r-" && st.r0 === 0) || (k === "c-" && st.c0 === 0) || (k === "r+" && st.r0 + st.nr >= d.n) || (k === "c+" && st.c0 + st.nc >= d.n);
+      });
+    }).catch(function () { info.textContent = "Gagal memuat matriks."; });
+  }
+  function idx(node) { var i = st.ids.indexOf(Number(node)); return i; }
+  document.getElementById("mx-jenis").addEventListener("change", function (e) { st.jenis = e.target.value; load(); });
+  document.getElementById("mx-blok").addEventListener("change", function (e) {
+    if (e.target.value === "semua") { st.mode = "semua"; } else { st.mode = "blok"; var p = e.target.value.split("x"); st.nr = +p[0]; st.nc = +p[1]; }
+    load();
+  });
+  document.querySelectorAll("[data-mv]").forEach(function (b) {
+    b.addEventListener("click", function () {
+      var k = b.dataset.mv;
+      if (k === "r+") st.r0 += st.nr; if (k === "r-") st.r0 = Math.max(0, st.r0 - st.nr);
+      if (k === "c+") st.c0 += st.nc; if (k === "c-") st.c0 = Math.max(0, st.c0 - st.nc);
+      load();
+    });
+  });
+  function jump(inputId, key) {
+    var v = document.getElementById(inputId).value, i = idx(v);
+    if (i < 0) { info.textContent = "Node " + v + " tidak ditemukan."; return; }
+    if (st.mode === "semua") { if (key === "r0") vb.scrollTop = i * RH; else vb.scrollLeft = i * CW; vb.focus(); return; }
+    st[key] = i; load();
+  }
+  document.getElementById("mx-go").addEventListener("click", function () { jump("mx-node", "r0"); });
+  document.getElementById("mx-cgo").addEventListener("click", function () { jump("mx-cnode", "c0"); });
+  ["mx-node", "mx-cnode"].forEach(function (id) {
+    document.getElementById(id).addEventListener("keydown", function (e) { if (e.key === "Enter") { e.preventDefault(); jump(id, id === "mx-node" ? "r0" : "c0"); } });
+  });
+  load();
+})();
+</script>
+<script>
+document.querySelectorAll(".tabbtn").forEach(function (b) {
+  function paint() { document.querySelectorAll(".tabbtn").forEach(function (x) { var on = x.getAttribute("aria-selected") === "true"; x.style.background = on ? "#fff" : "transparent"; x.style.color = on ? "#166534" : "#13261B"; }); }
+  b.addEventListener("click", function () {
+    document.querySelectorAll(".tabbtn").forEach(function (x) { x.setAttribute("aria-selected", x === b ? "true" : "false"); });
+    document.querySelectorAll(".tabpane").forEach(function (p) { p.hidden = p.id !== b.dataset.tab; });
+    paint();
+  });
+  paint();
+});
+</script>
+{% endblock %}

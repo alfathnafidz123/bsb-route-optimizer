@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, stat, field, select, head %}
+{% block title %}Command Center{% endblock %}
+{% block h1 %}Unified Command Center{% endblock %}
+{% block sub %}Routing &amp; Scheduling Planner{% if view and view.day %} · {{ view.day|tgl }}{% endif %}{% if run %} · hasil #{{ run.id }}{% endif %}{% endblock %}
+{% block actions %}
+<form method="get" class="actions">
+  {% if runs %}<label class="sr" for="runsel">Hasil optimasi</label>
+  <select id="runsel" name="run" class="ctl inline" style="height:44px;max-width:360px" onchange="this.form.submit()">
+    {% for r in runs %}<option value="{{ r.id }}"{{ ' selected' if run and r.id == run.id }}>#{{ r.id }} · {{ r.nama }}{{ ' (' ~ r.status ~ ')' if r.status != 'selesai' }}</option>{% endfor %}
+  </select>{% endif %}
+</form>
+{% if view %}<a class="btn" href="{{ url_for('main.rekap', run=run.id, tanggal=view.day) }}">{{ icon('down', 18) }}Rekap &amp; unduh</a>
+<a class="btn primary" href="{{ url_for('main.kpi', run=run.id) }}">Bandingkan dengan eksisting</a>{% endif %}
+{% endblock %}
+{% block content %}
+{% if not has_master %}
+<div class="warn-box">{{ icon('warn', 18, '#92400E') }}<span>Belum ada data master. Buka <a href="{{ url_for('main.master') }}">Master Data BSU</a>, unduh template, lalu impor file Excel master (BSU + matriks jarak + matriks waktu).</span></div>
+{% endif %}
+
+{% if view and view.stats %}{% set s = view.stats %}{% set e = view.eks %}
+<div class="stats">
+  {{ stat('Total jarak', s.km|num(1) ~ ' km', ('Eksisting ' ~ e.km|num(1) ~ ' km') if e else s.veh ~ ' kendaraan', True) }}
+  {{ stat('Total waktu', s.jam|num(1) ~ ' jam', ('Eksisting ' ~ e.jam|num(1) ~ ' jam') if e else 'Tempuh + layanan + tunggu') }}
+  {{ stat('Jumlah trip', s.trip|num, ('Eksisting ' ~ e.trip ~ ' trip') if e else s.veh ~ ' kendaraan') }}
+  {{ stat('Muatan terangkut', s.kg|num ~ ' kg', s.n ~ ' kunjungan, ' ~ s.veh ~ ' armada') }}
+  {{ stat('Utilisasi kapasitas', s.util|num(1) ~ '%', ('Eksisting ' ~ e.util|num(1) ~ '%') if e else 'Muatan ÷ kapasitas per trip') }}
+  {{ stat('Kepatuhan time window', s.tw|num(0) ~ '%', ('Eksisting ' ~ e.tw|num(1) ~ '%') if e else s.ok ~ ' dari ' ~ s.n ~ ' kunjungan') }}
+</div>
+{% endif %}
+
+<div class="row">
+  <section class="card" style="flex:1 1 260px;max-width:340px">
+    {{ head('Parameter optimasi', 'Skenario baru') }}
+    <form class="form" method="post" action="{{ url_for('main.run_start') }}">
+      {{ select('Jenis skenario', 'tipe', tipe.items(), form.tipe, 'f-tipe') }}
+      <div class="g2">
+        {{ select('Periode', 'durasi', durasi.items(), form.durasi, 'f-durasi') }}
+        {{ field('Tanggal mulai', 'tanggal', form.tanggal, 'f-tanggal', 'date') }}
+      </div>
+      <div class="g2">
+        {{ field('Jumlah armada', 'n_armada', form.n_armada, 'f-armada', 'number', 'min="1" max="20"') }}
+        {{ field('Kapasitas (kg)', 'kapasitas', form.kapasitas, 'f-kap', 'number', 'min="100" step="50"') }}
+        {{ field('Maks. trip/hari', 'maks_trip', form.maks_trip, 'f-trip', 'number', 'min="1" max="6"') }}
+        {{ field('Layanan default (mnt)', 'layanan', form.layanan, 'f-lay', 'number', 'min="0" max="120" title="Dipakai bila waktu pelayanan BSU kosong di master"') }}
+        {{ field('Jam mulai', 'jam_mulai', form.jam_mulai, 'f-jm', 'time') }}
+        {{ field('Jam selesai', 'jam_selesai', form.jam_selesai, 'f-js', 'time') }}
+      </div>
+      {{ select('Solusi awal → metaheuristik GLS', 'first_solution', [('PARALLEL_CHEAPEST_INSERTION','Parallel Cheapest Insertion + GLS'),('PATH_CHEAPEST_ARC','Path Cheapest Arc + GLS')], form.first_solution, 'f-fs') }}
+      {{ field('Batas waktu komputasi per sub-masalah (detik)', 'time_limit', form.time_limit, 'f-limit', 'number', 'min="5" max="1800"') }}
+      <button class="btn primary big" type="submit"{{ ' disabled' if running or not has_master }}>Jalankan Optimasi</button>
+      <p class="sub" style="margin:0;font-size:12px;color:var(--mute)">Periodik: kunjungan dibentuk dari frekuensi, hari, dan jam di master BSU (diselesaikan per minggu). Rute ulang: kunjungan jadwal driver per hari tetap, urutan dan trip dioptimasi.</p>
+    </form>
+    {% if running %}
+    <div id="runstatus" data-run="{{ running.id }}" data-url="{{ url_for('main.run_status', rid=running.id) }}" style="margin-top:14px;display:flex;flex-direction:column;gap:8px">
+      <div class="ok-box" style="background:#FEF3C7;color:#92400E">Optimasi #{{ running.id }} berjalan…</div>
+      <div class="progress"><div style="width:{{ (running.progress or 0) * 100 }}%"></div></div>
+      <div class="msg" style="font-size:12.5px;color:var(--mute)">{{ running.message }}</div>
+    </div>
+    {% elif run and run.status == 'selesai' %}
+    <div class="ok-box" style="margin-top:14px">{{ icon('check', 16, '#166534') }}Selesai · {{ run.durasi|num(0) }} detik · {{ run.n_wajib }} wajib, {{ run.n_opsional }} opsional</div>
+    {% elif run and run.status == 'gagal' %}
+    <div class="err-box" style="margin-top:14px">Optimasi #{{ run.id }} gagal: {{ run.message }}</div>
+    {% endif %}
+  </section>
+
+  <section class="card" style="flex:3 1 560px">
+    <div class="card-head">
+      <div><h2>Peta rute hasil optimasi</h2><p class="sub">Titik abu-abu = BSU aktif; angka = urutan kunjungan; kotak hitam = Depot Pusat; garis = rute mengikuti jalan</p></div>
+      {% if view %}<form method="get" class="actions" style="gap:8px">
+        <input type="hidden" name="run" value="{{ run.id }}">
+        <label class="sr" for="f-hari">Hari</label>
+        <select id="f-hari" name="tanggal" class="ctl inline" onchange="this.form.submit()">{% for d in view.days %}<option value="{{ d }}"{{ ' selected' if d == view.day }}>{{ d|tglp }}</option>{% endfor %}</select>
+        <label class="sr" for="f-kend">Kendaraan</label>
+        <select id="f-kend" class="ctl inline"><option value="">Semua kendaraan</option>{% for v in view.vehicles %}<option>{{ v }}</option>{% endfor %}</select>
+        <div role="group" aria-label="Tampilan garis rute" class="seg"><button type="button" class="segbtn on" data-mode="jalan" aria-pressed="true">Rute jalan</button><button type="button" class="segbtn" data-mode="lurus" aria-pressed="false">Garis lurus</button></div>
+      </form>{% endif %}
+    </div>
+    <div id="map" class="map" role="region" aria-label="Peta rute"></div>
+    {% if view %}<div id="roadinfo" class="roadinfo" role="status"><span class="spin"></span>Memuat rute jalan…</div>{% endif %}
+    {% if view %}<div class="legend">{% for g in view.groups %}{% for t in g.trips %}<span><i style="width:18px;height:4px;border-radius:2px;background:{{ t.c }}"></i>{{ g.plate }} · {{ t.t }}</span>{% endfor %}{% endfor %}</div>{% endif %}
+  </section>
+
+  <section class="card" style="flex:1 1 260px;max-width:360px">
+    {{ head('Daftar rute', 'Hari → Kendaraan → Trip') }}
+    {% if view %}
+      {% for g in view.groups %}<div class="rgroup"><b class="plate">{{ g.plate }}</b>
+        {% for t in g.trips %}<div class="rtrip"><span class="c" style="background:{{ t.c }}"></span><div><div class="t">{{ t.t }} <span>· {{ t.jam }}</span></div><div class="i">{{ t.info }}</div><div class="i road" data-ri="{{ t.ri }}"></div></div></div>{% endfor %}
+      </div>{% else %}<p class="sub">Tidak ada rute pada hari ini.</p>{% endfor %}
+      <h3>BSU tidak terlayani ({{ view.unserved|length }})</h3>
+      {% if view.unserved %}<div style="max-height:220px;overflow:auto;font-size:12.5px;display:flex;flex-direction:column;gap:6px">
+        {% for u in view.unserved[:40] %}<div><span class="badge {{ 'red' if u.wajib else 'amber' }}">{{ 'Wajib' if u.wajib else 'Opsional' }}</span> {{ u.nama }} · {{ u.kg|num }} kg <span style="color:var(--mute)">({{ u.periode }})</span></div>{% endfor %}
+      </div>{% else %}<p class="sub">Semua kunjungan terlayani.</p>{% endif %}
+    {% else %}<p class="sub">Jalankan optimasi untuk melihat rute.</p>{% endif %}
+  </section>
+</div>
+
+{% if view and view.gantt %}{% set g = view.gantt %}
+<div class="row">
+  <section class="card" style="flex:3 1 600px">
+    {{ head('Jadwal rute (Gantt)', 'Perjalanan trip per kendaraan; abu-abu = bongkar di depot (' ~ view.prm.bongkar ~ ' menit)') }}
+    <svg viewBox="0 0 {{ g.w }} {{ g.h + 20 }}" width="100%" role="img" aria-label="Gantt jadwal trip per kendaraan" style="display:block">
+      {% for k in g.ticks %}<line x1="{{ k.x }}" y1="30" x2="{{ k.x }}" y2="{{ g.h }}" stroke="#E2E8E1"/><text x="{{ k.x }}" y="22" font-size="12" text-anchor="middle" fill="#4B5D52">{{ k.l }}</text>{% endfor %}
+      {% for r in g.rows %}<text x="0" y="{{ r.y }}" font-size="13" font-weight="700" fill="#13261B">{{ r.label }}</text>
+        {% for b in r.bars %}<rect x="{{ b.x }}" y="{{ b.y }}" width="{{ b.w }}" height="36" rx="7" fill="{{ b.c }}" fill-opacity="0.16" stroke="{{ b.c }}" stroke-width="1.5"><title>{{ b.t }}</title></rect><rect x="{{ b.ux }}" y="{{ b.y }}" width="{{ b.uw }}" height="36" rx="4" fill="#CBD5CE"/><text x="{{ b.tx }}" y="{{ b.ty }}" font-size="12.5" font-weight="700" fill="#13261B">{{ b.t }}</text>{% endfor %}
+      {% endfor %}
+    </svg>
+  </section>
+  <section class="card" style="flex:1 1 280px">
+    {{ head('Utilisasi kapasitas per trip', 'Muatan ÷ ' ~ view.prm.kapasitas|num ~ ' kg') }}
+    <div class="col" style="gap:12px">{% for u in view.util %}<div class="ubar"><div class="top"><span>{{ u.lbl }}</span><b>{{ u.pct|num(1) }}%</b></div><div class="track"><div class="fill" style="width:{{ [u.pct,100]|min }}%;background:{{ u.c }}"></div></div></div>{% endfor %}</div>
+    {% set gg = view.gauge %}
+    <div style="border-top:1px solid var(--line);margin-top:18px;padding-top:14px;display:flex;align-items:center;gap:16px">
+      <svg width="120" height="70" viewBox="0 0 120 70" role="img" aria-label="Kepatuhan time window {{ view.stats.tw|num(0) }} persen"><path d="M12 62 A48 48 0 0 1 108 62" fill="none" stroke="#E7EEE8" stroke-width="12" stroke-linecap="round"/>{% if gg.p > 0 %}<path d="M12 62 A48 48 0 0 1 {{ gg.x }} {{ gg.y }}" fill="none" stroke="#15803D" stroke-width="12" stroke-linecap="round"/>{% endif %}<text x="60" y="60" text-anchor="middle" font-size="18" font-weight="800" fill="#13261B">{{ view.stats.tw|num(0) }}%</text></svg>
+      <div><div style="font-size:14px;font-weight:700">Kepatuhan time window</div><div style="font-size:12.5px;color:var(--mute)">{{ view.stats.ok }} dari {{ view.stats.n }} kunjungan dalam jam layanan</div></div>
+    </div>
+  </section>
+</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}
+<script type="application/json" id="mapdata">{{ (view.mapdata if view else {'depot': none, 'pts': [], 'routes': []})|tojson }}</script>
+<script>
+(function () {
+  var data = BSB.readJSON("mapdata");
+  var info = document.getElementById("roadinfo");
+  var map = BSB.routeMap(document.getElementById("map"), data, {
+    onRoads: function (res) {
+      if (!info) return;
+      if (!res) { info.innerHTML = "Rute jalan gagal dimuat; peta menampilkan garis lurus."; return; }
+      var t = res.sumber;
+      if (res.osrm || res.tomtom) t += " · total di jalan " + res.road_km.toLocaleString("id-ID") + " km (matriks " + res.matrix_km.toLocaleString("id-ID") + " km)";
+      if (res.tomtom) t += " · tambahan waktu macet " + res.delay.toLocaleString("id-ID") + " menit (pola lalu lintas TomTom)";
+      if (res.lalin) t += " · ETA memakai profil jam sibuk";
+      info.textContent = t;
+      info.classList.toggle("warn", !(res.osrm || res.tomtom));
+      res.routes.forEach(function (rr, i) {
+        var el = document.querySelector('.road[data-ri="' + i + '"]');
+        if (!el) return;
+        var parts = [];
+        if (rr.road_km != null) parts.push("Jalan: " + rr.road_km.toLocaleString("id-ID", { maximumFractionDigits: 1 }) + " km");
+        if (rr.delay != null) parts.push("macet +" + rr.delay.toLocaleString("id-ID", { maximumFractionDigits: 0 }) + " mnt");
+        el.textContent = parts.join(" · ");
+      });
+    }
+  });
+  document.querySelectorAll(".segbtn").forEach(function (b) {
+    b.addEventListener("click", function () {
+      document.querySelectorAll(".segbtn").forEach(function (x) { var on = x === b; x.classList.toggle("on", on); x.setAttribute("aria-pressed", on ? "true" : "false"); });
+      map.setMode(b.dataset.mode);
+    });
+  });
+  var sel = document.getElementById("f-kend");
+  if (sel) sel.addEventListener("change", function () { map.filterVehicle(sel.value); });
+  var tipe = document.getElementById("f-tipe"), dur = document.getElementById("f-durasi");
+  function sync() { var o = dur.querySelector('option[value="hari"]'); if (o) { o.disabled = tipe.value === "periodik"; if (o.disabled && dur.value === "hari") dur.value = "minggu"; } }
+  tipe.addEventListener("change", sync); sync();
+})();
+</script>
+{% endblock %}

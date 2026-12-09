@@ -1,0 +1,56 @@
+services:
+  web:
+    build: .
+    image: bsb-route-optimizer:latest
+    container_name: bsb-route-optimizer
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      SECRET_KEY: ${SECRET_KEY:-ganti-dengan-kunci-rahasia}
+      APP_USER: ${APP_USER:-admin}
+      APP_PASSWORD: ${APP_PASSWORD:-}
+      # Rute mengikuti jalan: kosong = otomatis (layanan osrm di bawah, lalu server demo publik). "off" = mati.
+      ROUTING_URL: ${ROUTING_URL:-}
+      # Opsional: lapisan lalu lintas + ETA berbasis pola lalu lintas (developer.tomtom.com, ada kuota gratis)
+      TOMTOM_API_KEY: ${TOMTOM_API_KEY:-}
+      # TILE_URL: https://tile.openstreetmap.org/{z}/{x}/{y}.png   # ganti bila memakai server tile sendiri
+    volumes:
+      - bsb-data:/data
+
+  # Rute jalan (OSRM + OpenStreetMap Bandung Raya). Satu container: saat pertama jalan ia menyiapkan data jalan
+  # (unduh ±1 GB, 10–30 menit) lalu menyalakan server rute. Deploy tidak menunggu proses ini; selama persiapan,
+  # aplikasi memakai server rute demo publik. Pantau lewat log container "osrm".
+  osrm:
+    image: ghcr.io/project-osrm/osrm-backend:v5.27.1
+    environment:
+      OSM_URL: ${OSM_URL:-https://download.geofabrik.de/asia/indonesia/java-latest.osm.pbf}
+      BBOX: ${OSM_BBOX:-107.35,-7.25,107.95,-6.65}   # Bandung Raya: barat,selatan,timur,utara
+      OSM_REFRESH: ${OSM_REFRESH:-0}                 # 1 = unduh & proses ulang data jalan (kembalikan ke 0 sesudahnya)
+    volumes:
+      - osrm-data:/osrm
+    entrypoint: ["sh", "-c"]
+    command:
+      - |
+        if [ ! -f /osrm/.siap ] || [ "$${OSM_REFRESH:-0}" = "1" ]; then
+          echo "[osrm] Menyiapkan data jalan Bandung Raya (sekali saja, 10-30 menit)..."
+          rm -f /osrm/.siap
+          apt-get update -qq && apt-get install -y -qq --no-install-recommends ca-certificates curl osmium-tool >/dev/null &&
+          curl -fL --retry 3 -o /osrm/source.osm.pbf "$$OSM_URL" &&
+          osmium extract -b "$$BBOX" /osrm/source.osm.pbf -o /osrm/bandung.osm.pbf --overwrite &&
+          rm -f /osrm/source.osm.pbf /osrm/bandung.osrm* &&
+          osrm-extract -p /opt/car.lua /osrm/bandung.osm.pbf &&
+          osrm-partition /osrm/bandung.osrm &&
+          osrm-customize /osrm/bandung.osrm &&
+          touch /osrm/.siap && echo "[osrm] Data jalan siap."
+          if [ ! -f /osrm/.siap ]; then
+            echo "[osrm] Persiapan gagal (cek koneksi internet server). Dicoba lagi dalam 1 jam."
+            sleep 3600; exit 1
+          fi
+        fi
+        exec osrm-routed --algorithm mld --max-table-size 1000 /osrm/bandung.osrm
+    restart: unless-stopped
+
+volumes:
+  bsb-data:
+  osrm-data:

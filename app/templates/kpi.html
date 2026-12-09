@@ -1,0 +1,58 @@
+{% extends "base.html" %}
+{% from "_ui.html" import icon, head %}
+{% block title %}KPI Analytics{% endblock %}
+{% block h1 %}KPI &amp; Performance Analytics{% endblock %}
+{% block sub %}Perbandingan 8 KPI kondisi eksisting dan hasil optimasi{% if run %} · {{ c.common|length }} hari pembanding{% endif %}{% endblock %}
+{% block actions %}
+{% if runs %}<form method="get" class="actions"><label class="sr" for="runsel">Skenario</label>
+<select id="runsel" name="run" class="ctl inline" style="height:44px;max-width:380px" onchange="this.form.submit()">{% for r in runs %}<option value="{{ r.id }}"{{ ' selected' if run and r.id == run.id }}>#{{ r.id }} · {{ r.nama }}</option>{% endfor %}</select></form>{% endif %}
+{% if run %}<a class="btn primary" href="{{ url_for('main.rekap_download', rid=run.id, jenis='kpi') }}">{{ icon('down', 18) }}Unduh laporan KPI</a>{% endif %}
+{% endblock %}
+{% block content %}
+{% if not run %}
+<div class="warn-box">{{ icon('warn', 18, '#92400E') }}<span>Belum ada hasil optimasi yang selesai. Jalankan optimasi di <a href="{{ url_for('main.command') }}">Command Center</a>.</span></div>
+{% else %}
+{% if not c.evb %}<div class="warn-box">{{ icon('warn', 18, '#92400E') }}<span>Tidak ada data eksisting (jadwal driver) pada periode hasil ini. Impor jadwal driver di Master Data, atau jalankan optimasi pada periode yang sama.</span></div>{% endif %}
+<div class="kgrid">
+  {% for k in cards %}<div class="kcard"><div class="top"><span>{{ k.label }}</span><span class="delta {{ k.cls }}">{{ k.d }}</span></div>
+    <div class="pair"><div><small>EKSISTING</small><div class="e">{{ k.e }}</div></div><div><small>OPTIMASI</small><div class="o">{{ k.o }}</div></div></div></div>{% endfor %}
+</div>
+
+{% macro legend() %}<div style="display:flex;gap:18px;font-size:13px;margin-bottom:8px"><span style="display:inline-flex;align-items:center;gap:6px"><i style="width:12px;height:12px;border-radius:3px;background:#EA580C;display:inline-block"></i>Eksisting</span><span style="display:inline-flex;align-items:center;gap:6px"><i style="width:12px;height:12px;border-radius:3px;background:#15803D;display:inline-block"></i>Optimasi</span></div>{% endmacro %}
+{% macro gchart(ch, aria) %}
+<svg viewBox="0 0 {{ ch.w }} {{ ch.h }}" width="100%" role="img" aria-label="{{ aria }}" style="display:block">
+  {% for k in ch.ticks %}<line x1="{{ ch.x0 }}" y1="{{ k.y }}" x2="{{ ch.x1 }}" y2="{{ k.y }}" stroke="#E2E8E1"/><text x="{{ ch.x0 - 8 }}" y="{{ k.y + 4 }}" font-size="11" text-anchor="end" fill="#4B5D52">{{ k.l|num }}</text>{% endfor %}
+  {% for b in ch.bars %}<rect x="{{ b.xa }}" y="{{ b.ya }}" width="{{ b.w }}" height="{{ b.ha }}" rx="2" fill="#EA580C"/><rect x="{{ b.xb }}" y="{{ b.yb }}" width="{{ b.w }}" height="{{ b.hb }}" rx="2" fill="#15803D"/>{% endfor %}
+  {% for a in ch.labs %}<text x="{{ a.x }}" y="268" font-size="11" text-anchor="middle" fill="#4B5D52">{{ a.l }}</text>{% endfor %}
+</svg>{% endmacro %}
+
+<section class="card">{{ head('Total jarak per hari (km)', 'Tanggal pada periode hasil optimasi · ' ~ t_km) }}{{ legend() }}{{ gchart(ckm, 'Jarak per hari eksisting vs optimasi') }}</section>
+<section class="card">{{ head('Total waktu per hari (jam)', 'Waktu kerja seluruh armada: perjalanan + pelayanan di BSU + menunggu time window · ' ~ t_jam) }}{{ legend() }}{{ gchart(cjam, 'Total waktu per hari eksisting vs optimasi') }}</section>
+
+<div class="row">
+  <section class="card" style="flex:1.4 1 560px">
+    {% if mini %}
+    <div class="card-head"><div><h2>Contoh satu hari: {{ mini.day|tgl }}</h2><p class="sub">Sebelum dan sesudah optimasi</p></div>
+      <form method="get" class="actions"><input type="hidden" name="run" value="{{ run.id }}"><label class="sr" for="kday">Tanggal</label>
+        <select id="kday" name="tanggal" class="ctl inline" onchange="this.form.submit()">{% for d in common_days %}<option value="{{ d }}"{{ ' selected' if d == mini.day }}>{{ d|tglp }}</option>{% endfor %}</select></form></div>
+    <div class="row" style="gap:16px">
+      <div style="flex:1 1 200px;min-width:0"><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px"><span style="font-size:14px;font-weight:800;color:#9A3412">Eksisting</span><span style="font-size:13px;color:var(--mute)">{{ mini.s_eks.km|num(1) }} km · {{ mini.s_eks.trip }} trip</span></div><div id="map-eks" class="map small"></div></div>
+      <div style="flex:1 1 200px;min-width:0"><div style="display:flex;justify-content:space-between;align-items:baseline;margin-bottom:8px"><span style="font-size:14px;font-weight:800;color:#166534">Optimasi</span><span style="font-size:13px;color:var(--mute)">{{ mini.s_opt.km|num(1) }} km · {{ mini.s_opt.trip }} trip</span></div><div id="map-opt" class="map small"></div></div>
+    </div>
+    {% else %}{{ head('Contoh satu hari') }}<p class="sub">Belum ada tanggal yang sama antara data eksisting dan hasil optimasi.</p>{% endif %}
+  </section>
+  <section class="card" style="flex:1 1 520px">{{ head('Jumlah trip per hari') }}{{ legend() }}{{ gchart(ctr, 'Jumlah trip per hari eksisting vs optimasi') }}</section>
+</div>
+
+<div class="note"><b>Catatan metode:</b> KPI eksisting dan optimasi dihitung dengan fungsi simulasi yang sama memakai matriks jarak/waktu master
+(waktu layanan {{ c.prm.layanan }} menit, bongkar {{ c.prm.bongkar }} menit, jam mulai {{ c.prm.jam_mulai }}).
+{% if c.prm.tipe == 'reroute' %}Skenario rute ulang: kunjungan setiap hari sama dengan jadwal driver; hanya urutan dan pembagian trip yang dioptimasi.{% else %}Skenario periodik: kunjungan dibentuk dari frekuensi master BSU, sehingga jumlah kunjungan bisa berbeda dari jadwal eksisting.{% endif %}
+Urutan kunjungan eksisting mengikuti urutan baris di Excel jadwal driver; trip eksisting dipotong saat muatan melewati kapasitas.</div>
+{% endif %}
+{% endblock %}
+{% block scripts %}{% if mini %}
+<script type="application/json" id="d-eks">{{ mini.eks|tojson }}</script>
+<script type="application/json" id="d-opt">{{ mini.opt|tojson }}</script>
+<script>BSB.routeMap(document.getElementById("map-eks"), BSB.readJSON("d-eks"), { small: true, showPoints: false });
+BSB.routeMap(document.getElementById("map-opt"), BSB.readJSON("d-opt"), { small: true, showPoints: false });</script>
+{% endif %}{% endblock %}

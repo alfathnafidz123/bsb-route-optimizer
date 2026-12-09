@@ -1,0 +1,46 @@
+{% macro icon(name, size=20, color='currentColor') -%}
+<svg width="{{ size }}" height="{{ size }}" viewBox="0 0 24 24" fill="none" stroke="{{ color }}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+{%- if name == 'route' %}<path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2z"/><path d="M9 4v14M15 6v14"/>
+{%- elif name == 'db' %}<ellipse cx="12" cy="5" rx="8" ry="3"/><path d="M4 5v14c0 1.7 3.6 3 8 3s8-1.3 8-3V5"/><path d="M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3"/>
+{%- elif name == 'grid' %}<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18M3 15h18M9 3v18M15 3v18"/>
+{%- elif name == 'chart' %}<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>
+{%- elif name == 'down' %}<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>
+{%- elif name == 'up' %}<path d="M12 21V9M7 14l5-5 5 5M4 3h16"/>
+{%- elif name == 'plus' %}<path d="M12 5v14M5 12h14"/>
+{%- elif name == 'file' %}<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>
+{%- elif name == 'edit' %}<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>
+{%- elif name == 'trash' %}<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>
+{%- elif name == 'check' %}<path d="M5 12l5 5L20 7"/>
+{%- elif name == 'warn' %}<path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0z"/>
+{%- elif name == 'leaf' %}<path d="M5 21c0-9 6-15 16-16-1 10-7 16-16 16z"/><path d="M5 21 14 12"/>
+{%- elif name == 'out' %}<path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/>
+{%- endif %}</svg>
+{%- endmacro %}
+
+{% macro stat(label, value, note='', accent=False) -%}
+<div class="stat"><div class="k">{{ label }}</div><div class="v{{ ' g' if accent }}">{{ value }}</div><div class="n">{{ note }}</div></div>
+{%- endmacro %}
+
+{% macro field(label, name, value='', id=None, type='text', attrs='') -%}
+{% set fid = id or name %}
+<div class="field"><label for="{{ fid }}">{{ label }}</label><input id="{{ fid }}" name="{{ name }}" type="{{ type }}" value="{{ value if value is not none else '' }}" {{ attrs|safe }}></div>
+{%- endmacro %}
+
+{% macro select(label, name, options, selected=None, id=None) -%}
+{% set fid = id or name %}
+<div class="field"><label for="{{ fid }}">{{ label }}</label><select id="{{ fid }}" name="{{ name }}">
+{%- for v, t in options %}<option value="{{ v }}"{{ ' selected' if v|string == selected|string }}>{{ t }}</option>{% endfor -%}
+</select></div>
+{%- endmacro %}
+
+{% macro head(title, sub='') -%}
+<div class="card-head"><div><h2>{{ title }}</h2>{% if sub %}<p class="sub">{{ sub }}</p>{% endif %}</div>{{ caller() if caller }}</div>
+{%- endmacro %}
+
+{% macro runselect(runs, current, extra='') -%}
+<label class="sr" for="runsel">Hasil optimasi</label>
+<select id="runsel" name="run" class="ctl inline" style="height:44px;max-width:380px" onchange="this.form.submit()">
+{% for r in runs %}<option value="{{ r.id }}"{{ ' selected' if current and r.id == current.id }}>#{{ r.id }} · {{ r.nama }}</option>{% endfor %}
+{% if not runs %}<option>Belum ada hasil optimasi</option>{% endif %}
+</select>
+{%- endmacro %}

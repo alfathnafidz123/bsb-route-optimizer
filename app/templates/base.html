@@ -1,0 +1,48 @@
+{% from "_ui.html" import icon %}<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{% block title %}{% endblock %} · Optimasi Rute Bank Sampah Bersinar</title>
+<link rel="icon" href="{{ url_for('static', filename='favicon.svg') }}" type="image/svg+xml">
+<link rel="stylesheet" href="{{ url_for('static', filename='vendor/leaflet/leaflet.css') }}">
+<link rel="stylesheet" href="{{ url_for('static', filename='css/app.css') }}">
+</head>
+<body>
+<header class="topbar">
+  <a class="brand" href="{{ url_for('main.command') }}"><img class="brand-logo" src="{{ url_for('static', filename='logo.webp') }}" alt="Logo Bank Sampah Bersinar"><span class="brand-name">Bank Sampah<br>Bersinar</span></a>
+  <div class="apptitle"><b>SISTEM OPTIMASI RUTE CVRPTW</b><span>Periodic Multi-Trip CVRPTW · OR-Tools + Guided Local Search</span></div>
+  <div class="topright">
+    {% if data_label %}<span class="pill">Data: {{ data_label }}</span>{% endif %}
+    <span>Admin Penjadwalan</span>
+    {% if login_enabled %}<a class="iconbtn" href="{{ url_for('main.logout') }}" aria-label="Keluar" title="Keluar">{{ icon('out', 18) }}</a>{% endif %}
+  </div>
+</header>
+<div class="layout">
+  <nav class="sidenav" aria-label="Menu utama">
+    <div class="lbl">MENU DASHBOARD</div>
+    {% set items = [
+      ('main.command', 'Command Center', 'route', 'Routing & Scheduling'),
+      ('main.master', 'Master Data BSU', 'db', 'Data & parameter'),
+      ('main.matrix', 'Matrix Viewer', 'grid', 'Jarak & waktu'),
+      ('main.kpi', 'KPI Analytics', 'chart', 'Eksisting vs optimasi'),
+      ('main.rekap', 'Monitoring & Rekap', 'down', 'Jadwal & unduhan')] %}
+    {% for ep, lab, ic, sub in items %}
+    <a class="navlink{{ ' active' if request.endpoint == ep }}" href="{{ url_for(ep) }}"{{ ' aria-current="page"'|safe if request.endpoint == ep }}>{{ icon(ic) }}<span><b>{{ lab }}</b><small>{{ sub }}</small></span></a>
+    {% endfor %}
+  </nav>
+  <main class="main">
+    <div class="page-head">
+      <div><h1>{% block h1 %}{% endblock %}</h1><p>{% block sub %}{% endblock %}</p></div>
+      <div class="actions">{% block actions %}{% endblock %}</div>
+    </div>
+    {% with msgs = get_flashed_messages(with_categories=true) %}{% for cat, m in msgs %}<div class="flash {{ cat }}" role="status">{{ m }}</div>{% endfor %}{% endwith %}
+    {% block content %}{% endblock %}
+  </main>
+</div>
+<script src="{{ url_for('static', filename='vendor/leaflet/leaflet.js') }}"></script>
+<script>window.TILE_URL = {{ tile_url|tojson }}; window.TILE_ATTR = {{ tile_attr|tojson }}; window.TRAFFIC_TILES = {{ traffic_tiles|tojson }};</script>
+<script src="{{ url_for('static', filename='js/app.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>
